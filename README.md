@@ -16,3 +16,10 @@ This is the Android shell (toybox), not a full Linux distro/Python. Full Linux w
 
 ## Build
 GitHub Actions builds debug APK on push to main. minSdk 26, targetSdk 34, package `com.xeno.terminal`.
+
+## v1.1 Extra Keys
+Keyboard-এর উপরে দুই row shortcut keys:
+- Row 1: ESC / - HOME ↑ END PGUP
+- Row 2: TAB CTRL ALT ← ↓ → PGDN
+CTRL চাপলে sticky হয়, তারপর c চাপলে চলমান command বন্ধ (Ctrl+C), a/e/l/u-ও কাজ করে।
+TAB ফাইল/command complete করে, ↑↓ history, PGUP/PGDN scroll।

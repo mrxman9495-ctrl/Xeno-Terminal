@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -38,6 +40,11 @@ class MainActivity : Activity() {
     private lateinit var prompt: TextView
     private val history = mutableListOf<String>()
     private var histIdx = -1
+    private var ctrlActive = false
+    private var altActive = false
+    private var ctrlBtn: Button? = null
+    private var altBtn: Button? = null
+    private var suppressWatcher = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,6 +176,62 @@ class MainActivity : Activity() {
         }
         root.addView(scroll)
 
+
+        // Extra keys (Termux-style two rows) above input/keyboard
+        fun keyBtn(label: String, action: () -> Unit): Button = Button(this).apply {
+            text = label; setTextColor(white); textSize = 13f; isAllCaps = false
+            typeface = Typeface.MONOSPACE
+            background = bg(card, 18f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+            setOnClickListener { action() }
+        }
+        fun keyRow(vararg keys: Pair<String, () -> Unit>): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), 0)
+            keys.forEach { (label, act) -> addView(keyBtn(label, act)) }
+        }
+        fun insertText(t: String) {
+            val pos = input.selectionStart.coerceAtLeast(0)
+            suppressWatcher = true
+            input.text.insert(pos, t); input.setSelection(pos + t.length)
+            suppressWatcher = false; input.requestFocus()
+        }
+        fun moveCursor(delta: Int) {
+            val pos = (input.selectionStart + delta).coerceIn(0, input.text.length)
+            input.setSelection(pos); input.requestFocus()
+        }
+        fun histMove(dir: Int) {
+            if (history.isEmpty()) return
+            histIdx = when {
+                histIdx < 0 && dir < 0 -> history.size - 1
+                histIdx < 0 -> return
+                else -> (histIdx + dir).coerceIn(0, history.size - 1)
+            }
+            suppressWatcher = true
+            input.setText(history[histIdx]); input.setSelection(input.text.length)
+            suppressWatcher = false; input.requestFocus()
+        }
+        val row1 = keyRow(
+            "ESC" to { suppressWatcher = true; input.setText(""); suppressWatcher = false; append("^C\n"); interruptShell() },
+            "/" to { insertText("/") },
+            "-" to { insertText("-") },
+            "HOME" to { input.setSelection(0); input.requestFocus() },
+            "↑" to { histMove(-1) },
+            "END" to { input.setSelection(input.text.length); input.requestFocus() },
+            "PGUP" to { scroll.post { scroll.smoothScrollBy(0, -scroll.height) } }
+        )
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), dp(2))
+        }
+        row2.addView(keyBtn("TAB") { completeTab() })
+        ctrlBtn = keyBtn("CTRL") { setCtrl(!ctrlActive) }
+        altBtn = keyBtn("ALT") { setAlt(!altActive) }
+        row2.addView(ctrlBtn); row2.addView(altBtn)
+        row2.addView(keyBtn("←") { moveCursor(-1) })
+        row2.addView(keyBtn("↓") { histMove(1) })
+        row2.addView(keyBtn("→") { moveCursor(1) })
+        row2.addView(keyBtn("PGDN") { scroll.post { scroll.smoothScrollBy(0, scroll.height) } })
+        root.addView(row1); root.addView(row2)
+
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(12))
@@ -186,6 +249,20 @@ class MainActivity : Activity() {
             text = t; setTextColor(cyan); background = bg(card, 30f); isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); setOnClickListener { a() }
         }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                if (suppressWatcher || c == 0 || s == null) return
+                if (!ctrlActive && !altActive) return
+                val ch = s[a + c - 1].lowercaseChar()
+                suppressWatcher = true
+                input.text.delete(a, a + c)
+                suppressWatcher = false
+                if (ctrlActive) { setCtrl(false); handleCtrl(ch) }
+                else { setAlt(false); append("ALT+$ch\n"); sendShell("\u001B$ch") }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         inputRow.addView(prompt); inputRow.addView(input)
         inputRow.addView(smallBtn("▲") { if (history.isNotEmpty()) { histIdx = if (histIdx < 0) history.size - 1 else maxOf(0, histIdx - 1); input.setText(history[histIdx]); input.setSelection(input.text.length) } })
         inputRow.addView(smallBtn("▶") { submit() })
@@ -193,6 +270,64 @@ class MainActivity : Activity() {
         setContentView(root)
         startShell()
         printBanner()
+    }
+
+
+    private fun setCtrl(on: Boolean) {
+        ctrlActive = on
+        ctrlBtn?.setTextColor(if (on) gold else white)
+        if (on) append("[CTRL] পরের অক্ষর চাপো, যেমন c = বন্ধ\n")
+    }
+    private fun setAlt(on: Boolean) {
+        altActive = on
+        altBtn?.setTextColor(if (on) gold else white)
+    }
+    private fun handleCtrl(ch: Char) {
+        when (ch) {
+            'c' -> { append("^C\n"); interruptShell() }
+            'a' -> input.setSelection(0)
+            'e' -> input.setSelection(input.text.length)
+            'l' -> { output.text = ""; printBanner() }
+            'u' -> { suppressWatcher = true; input.setText(""); suppressWatcher = false }
+            'd' -> { append("^D\n"); interruptShell() }
+            else -> append("^${ch.uppercaseChar()}\n")
+        }
+        input.requestFocus()
+    }
+    private fun interruptShell() {
+        try {
+            val pidField = shell?.javaClass?.getDeclaredField("pid")?.apply { isAccessible = true }
+            val pid = pidField?.getInt(shell) ?: -1
+            if (pid > 0) {
+                // SIGINT to shell process group children via kill command
+                Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", "kill -INT -$pid 2>/dev/null; pkill -INT -P $pid 2>/dev/null"))
+                append("[বন্ধ করা হইলো]\n")
+            }
+        } catch (_: Exception) {}
+        // Restart shell to guarantee clean prompt after interrupt
+        try { shell?.destroy() } catch (_: Exception) {}
+        startShell()
+        sendShell("cd '${cwd!!.absolutePath}'")
+    }
+    private fun completeTab() {
+        val text = input.text.toString()
+        val parts = text.split(" ")
+        val last = parts.lastOrNull() ?: return
+        if (last.isEmpty()) return
+        val dir = cwd ?: home
+        val matches = dir.listFiles()?.filter { it.name.startsWith(last) }?.map { if (it.isDirectory) it.name + "/" else it.name } ?: emptyList()
+        val cmds = listOf("ls","cd","pwd","cat","echo","mkdir","touch","rm","cp","mv","date","whoami","clear","help","ping","df","du","sh")
+            .filter { it.startsWith(last) }
+        val all = if (parts.size == 1) (cmds + matches).distinct() else matches
+        when {
+            all.size == 1 -> {
+                val completed = (parts.dropLast(1) + all[0]).joinToString(" ")
+                suppressWatcher = true; input.setText(completed); input.setSelection(completed.length); suppressWatcher = false
+            }
+            all.isNotEmpty() -> append(all.joinToString("  ") + "\n")
+            else -> append("[TAB] মিলে নাই: $last\n")
+        }
+        input.requestFocus()
     }
 
     private fun updatePrompt() { if (::prompt.isInitialized) prompt.text = "$username@xeno:~$ " }
