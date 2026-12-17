@@ -619,7 +619,7 @@ sh scripts/hello.sh   sample script চালাও
                     6 -> linuxCmd("apk add --no-cache openssh-client && ssh -V")
                     7 -> linuxCmd("apk add --no-cache tmux htop && tmux -V")
                     8 -> inputDialog("apk package", "যেমন: ffmpeg neofetch", "Install") { v ->
-                        if (v.matches(Regex("[A-Za-z0-9@._+\- ]+"))) linuxCmd("apk add --no-cache $v")
+                        if (v.matches(Regex("[A-Za-z0-9@._+\\- ]+"))) linuxCmd("apk add --no-cache $v")
                         else append("❌ Package নামে অদ্ভুত অক্ষর আছে।\n")
                     }
                     9 -> inputDialog("pip install", "যেমন: requests", "Install") { v ->
