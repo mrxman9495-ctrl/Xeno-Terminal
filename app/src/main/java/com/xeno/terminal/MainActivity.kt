@@ -10,6 +10,9 @@ import android.os.Build
 import android.text.InputType
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -26,7 +29,8 @@ class MainActivity : Activity() {
     private val cyan = Color.parseColor("#00D4FF")
     private val white = Color.WHITE
     private val muted = Color.parseColor("#9FB3D9")
-    private val green = Color.parseColor("#3DFF88")
+    private val green = Color.parseColor("#7DD7FF") // light blue output
+    private val errColor = Color.parseColor("#FF6B9D")
 
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var home: File
@@ -45,6 +49,13 @@ class MainActivity : Activity() {
     private var ctrlBtn: Button? = null
     private var altBtn: Button? = null
     private var suppressWatcher = false
+    private class Sess(val name: String) {
+        var shell: Process? = null; var shellIn: BufferedWriter? = null
+        var cwd: File? = null; var text: String = ""; val history = mutableListOf<String>()
+    }
+    private val sessions = mutableListOf<Sess>()
+    private var activeSess = 0
+    private lateinit var tabsRow: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,6 +154,8 @@ class MainActivity : Activity() {
             addView(TextView(this@MainActivity).apply { text = "$username@xeno • XENO Technology"; setTextColor(cyan); textSize = 12f })
         })
         root.addView(header)
+        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(2), dp(10), dp(2)) }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tabsRow) })
 
         // Tool cards horizontal scroll
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(8)) }
@@ -268,7 +281,8 @@ class MainActivity : Activity() {
         inputRow.addView(smallBtn("▶") { submit() })
         root.addView(inputRow)
         setContentView(root)
-        startShell()
+        if (sessions.isEmpty()) sessions.add(Sess("Session 1").apply { cwd = home })
+        activeSess = 0; loadSession(0); refreshTabs()
         printBanner()
     }
 
@@ -325,7 +339,7 @@ class MainActivity : Activity() {
                 suppressWatcher = true; input.setText(completed); input.setSelection(completed.length); suppressWatcher = false
             }
             all.isNotEmpty() -> append(all.joinToString("  ") + "\n")
-            else -> append("[TAB] মিলে নাই: $last\n")
+            else -> appendError("[TAB] মিলে নাই: $last\n")
         }
         input.requestFocus()
     }
@@ -333,7 +347,7 @@ class MainActivity : Activity() {
     private fun updatePrompt() { if (::prompt.isInitialized) prompt.text = "$username@xeno:~$ " }
 
     private fun printBanner() {
-        append("""
+        appendColor("""
 ██╗  ██╗███████╗███╗   ██╗ ██████╗ 
 ╚██╗██╔╝██╔════╝████╗  ██║██╔═══██╗
  ╚███╔╝ █████╗  ██╔██╗ ██║██║   ██║
@@ -343,7 +357,7 @@ class MainActivity : Activity() {
    T E R M I N A L  •  XENO Technology
 স্বাগতম $username! help লিখো, অথবা উপরের Tools চাপো।
 Android ${Build.VERSION.RELEASE} • ${Build.MODEL}
-""".trimIndent() + "\n")
+""".trimIndent() + "\n", gold)
     }
 
     private fun printHelp() {
@@ -361,7 +375,7 @@ cp a b      copy করো
 mv a b      move/নাম বদল
 date        তারিখ-সময়
 whoami      তোমার username
-clear       screen পরিষ্কার
+clear       screen পরিষ্কার\nexport A=1  variable set (env দিয়ে দেখো)\nCtrl+C      চলমান command বন্ধ\nTAB         ফাইল/command complete\n+ New       নতুন session tab
 sh scripts/hello.sh   sample script চালাও
 """.trimIndent() + "\n")
     }
@@ -400,9 +414,55 @@ sh scripts/hello.sh   sample script চালাও
         } catch (e: Exception) { append("Shell start হয়নি: ${e.message}\n") }
     }
 
-    private fun append(s: String) {
-        output.append(s)
+    private fun append(s: String) { appendColor(s, green) }
+    private fun appendColor(s: String, color: Int) {
+        val span = SpannableString(s)
+        span.setSpan(ForegroundColorSpan(color), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        output.append(span)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+    private fun appendError(s: String) { appendColor(s, errColor) }
+    private fun refreshTabs() {
+        if (!::tabsRow.isInitialized) return
+        tabsRow.removeAllViews()
+        sessions.forEachIndexed { i, sess ->
+            tabsRow.addView(Button(this).apply {
+                text = if (i == activeSess) "● ${sess.name}" else sess.name
+                setTextColor(if (i == activeSess) gold else cyan); textSize = 13f; isAllCaps = false
+                background = bg(card, 24f)
+                layoutParams = LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(6) }
+                setOnClickListener { switchSession(i) }
+            })
+        }
+        tabsRow.addView(Button(this).apply {
+            text = "+ New"; setTextColor(Color.BLACK); textSize = 13f; isAllCaps = false; typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(gold, cyan)).apply { cornerRadius = 24f }
+            layoutParams = LinearLayout.LayoutParams(-2, dp(40))
+            setOnClickListener {
+                if (sessions.size >= 4) { appendError("সর্বোচ্চ 4টা session\n"); return@setOnClickListener }
+                sessions.add(Sess("Session ${sessions.size + 1}").apply { cwd = home })
+                switchSession(sessions.size - 1)
+                printBanner()
+            }
+        })
+    }
+    private fun saveSession() {
+        val sess = sessions.getOrNull(activeSess) ?: return
+        sess.text = output.text.toString(); sess.cwd = cwd
+        sess.shell = shell; sess.shellIn = shellIn
+        sess.history.clear(); sess.history.addAll(history)
+    }
+    private fun loadSession(i: Int) {
+        val sess = sessions[i]; activeSess = i
+        cwd = sess.cwd ?: home; shell = sess.shell; shellIn = sess.shellIn
+        history.clear(); history.addAll(sess.history); histIdx = -1
+        output.text = sess.text
+        if (shell == null) { startShell(); sess.shell = shell; sess.shellIn = shellIn }
+    }
+    private fun switchSession(i: Int) {
+        if (i == activeSess) return
+        saveSession(); loadSession(i); refreshTabs(); updatePrompt()
+        append("[${sessions[i].name}]\n")
     }
 
     private fun submit() {
@@ -414,10 +474,11 @@ sh scripts/hello.sh   sample script চালাও
     }
 
     private fun runCmd(cmd: String) {
-        append("$username@xeno:~$ $cmd\n")
+        appendColor("$username@xeno:~$ $cmd\n", gold)
         when {
             cmd == "clear" -> { output.text = ""; printBanner(); return }
             cmd == "help" -> { printHelp(); return }
+            cmd == "env" || cmd.startsWith("export ") || cmd.startsWith("unset ") || cmd == "export" -> { sendShell(cmd); return }
             cmd == "pwd" -> { append("${cwd!!.absolutePath}\n"); return }
             cmd == "whoami" -> { append("$username\n"); return }
             cmd == "exit" -> { append("বিদায় $username! 👋\n"); return }
@@ -430,7 +491,7 @@ sh scripts/hello.sh   sample script চালাও
                     else -> File(cwd, target)
                 }.canonicalFile
                 if (dest.isDirectory) { cwd = dest; sendShell("cd '${dest.absolutePath}'") }
-                else append("cd: folder নাই: $target\n")
+                else appendError("cd: folder নাই: $target\n")
                 return
             }
         }
@@ -439,7 +500,7 @@ sh scripts/hello.sh   sample script চালাও
 
     private fun sendShell(cmd: String) {
         try { shellIn?.apply { write(cmd + "\n"); flush() } }
-        catch (e: Exception) { append("Error: ${e.message}\n"); startShell() }
+        catch (e: Exception) { appendError("Error: ${e.message}\n"); startShell() }
     }
 
     override fun onDestroy() { try { shell?.destroy() } catch (_: Exception) {}; super.onDestroy() }

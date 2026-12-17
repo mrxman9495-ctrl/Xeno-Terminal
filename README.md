@@ -23,3 +23,8 @@ Keyboard-এর উপরে দুই row shortcut keys:
 - Row 2: TAB CTRL ALT ← ↓ → PGDN
 CTRL চাপলে sticky হয়, তারপর c চাপলে চলমান command বন্ধ (Ctrl+C), a/e/l/u-ও কাজ করে।
 TAB ফাইল/command complete করে, ↑↓ history, PGUP/PGDN scroll।
+
+## v1.2 Full Terminal
+Persistent shell streaming, Ctrl+C interrupt, TAB completion, env/export/unset,
+multiple session tabs (সর্বোচ্চ 4), blue+gold text (prompt gold, output light blue, error pink).
+সৎ কথা: full Linux (proot rootfs) পরের বড় version, file অনেক বড় হবে, এখন fake করা হয়নি।
