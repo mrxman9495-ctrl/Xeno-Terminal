@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [main, linux-v2]
+    branches: [main, linux-v2, root-edition]
   workflow_dispatch:
 jobs:
   build:

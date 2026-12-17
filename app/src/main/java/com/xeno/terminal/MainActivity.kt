@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private var suppressWatcher = false
     private var linuxMode = false
     private var linuxInstalling = false
+    private var rootMode = false
+    private var rootGranted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,7 +94,7 @@ class MainActivity : Activity() {
             text = "XENO TERMINAL"; setTextColor(gold); textSize = 28f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = if (create) "নতুন account বানাও" else "আবার স্বাগতম, login করো"
+            text = "ULTIMATE ROOT EDITION\n" + if (create) "নতুন account বানাও" else "আবার স্বাগতম, login করো"
             setTextColor(muted); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(20))
         })
         fun field(hint: String, pass: Boolean): EditText = EditText(this).apply {
@@ -142,7 +144,7 @@ class MainActivity : Activity() {
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
             addView(TextView(this@MainActivity).apply { text = "XENO TERMINAL"; setTextColor(gold); textSize = 18f; typeface = Typeface.DEFAULT_BOLD })
-            addView(TextView(this@MainActivity).apply { text = "$username@xeno • XENO Technology"; setTextColor(cyan); textSize = 12f })
+            addView(TextView(this@MainActivity).apply { text = "$username@xeno • ULTIMATE ROOT EDITION"; setTextColor(cyan); textSize = 12f })
         })
         root.addView(header)
 
@@ -164,6 +166,14 @@ class MainActivity : Activity() {
         tool("📁 New Folder") { runCmd("mkdir -p Projects/new-project && echo 'Folder তৈরি: Projects/new-project' && ls Projects") }
         tool("🐍 Python") { runCmd("which python3 python; python3 --version 2>&1; echo 'Python পেতে 🐧 Linux চাপো, তারপর: apk add python3'") }
         tool("🐧 Linux") { linuxButton() }
+        tool("👑 Root") { rootButton() }
+        tool("👑🐧 Root Linux") { rootLinuxButton() }
+        tool("📦 Installer") { installerDialog() }
+        tool("⬇️ Download") { downloadDialog() }
+        tool("🔄 Update") { linuxCmd("apk update && apk upgrade") }
+        tool("💾 Backup") { backupRestoreDialog() }
+        tool("🩺 Diagnostics") { diagnostics() }
+        tool("🧩 Sessions") { sessionsDialog() }
         tool("✈️ Telegram Bot") { printGuide() }
         tool("❓ Help") { printHelp() }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tools) })
@@ -333,7 +343,13 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
-    private fun updatePrompt() { if (::prompt.isInitialized) prompt.text = if (linuxMode) "root@xeno-linux:~# " else "$username@xeno:~$ " }
+    private fun promptText() = when {
+        linuxMode && rootMode -> "root@xeno-root-linux:~# "
+        linuxMode -> "root@xeno-linux:~# "
+        rootMode -> "root@xeno:~# "
+        else -> "$username@xeno:~$ "
+    }
+    private fun updatePrompt() { if (::prompt.isInitialized) prompt.text = promptText() }
 
     private fun printBanner() {
         append("""
@@ -343,7 +359,7 @@ class MainActivity : Activity() {
  ██╔██╗ ██╔══╝  ██║╚██╗██║██║   ██║
 ██╔╝ ██╗███████╗██║ ╚████║╚██████╔╝
 ╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝ ╚═════╝ 
-   T E R M I N A L  •  XENO Technology
+   ULTIMATE ROOT EDITION • XENO Technology
 স্বাগতম $username! help লিখো, অথবা উপরের Tools চাপো।
 Android ${Build.VERSION.RELEASE} • ${Build.MODEL}
 """.trimIndent() + "\n")
@@ -383,10 +399,22 @@ sh scripts/hello.sh   sample script চালাও
     private fun startShell() {
         try {
             val pb: ProcessBuilder
-            if (linuxMode) {
+            if (linuxMode && rootMode) {
+                // Real privileged PRoot: su runs proot, guest gets real root access
+                val (cmd, env) = LinuxManager.launchCommand(this)
+                val su = RootManager.suPath() ?: "/system/bin/su"
+                val envStr = env.entries.joinToString(" ") { "${it.key}='${it.value}'" }
+                val full = envStr + " " + cmd.joinToString(" ") { "'$it'" }
+                pb = ProcessBuilder(su, "-c", full).directory(home).redirectErrorStream(true)
+            } else if (linuxMode) {
                 val (cmd, env) = LinuxManager.launchCommand(this)
                 pb = ProcessBuilder(cmd).directory(home).redirectErrorStream(true)
                 pb.environment().putAll(env)
+            } else if (rootMode) {
+                val su = RootManager.suPath() ?: "/system/bin/su"
+                pb = ProcessBuilder(su).directory(home).redirectErrorStream(true)
+                pb.environment()["HOME"] = home.absolutePath
+                pb.environment()["TERM"] = "xterm"
             } else {
                 pb = ProcessBuilder("/system/bin/sh").directory(cwd).redirectErrorStream(true)
                 pb.environment()["HOME"] = home.absolutePath
@@ -424,13 +452,19 @@ sh scripts/hello.sh   sample script চালাও
     }
 
     private fun runCmd(cmd: String) {
-        append((if (linuxMode) "root@xeno-linux:~# " else "$username@xeno:~$ ") + cmd + "\n")
+        append(promptText() + cmd + "\n")
         if (linuxMode) {
             if (cmd == "exit") { exitLinux(); return }
             if (cmd == "clear") { output.text = ""; return }
             sendShell(cmd); return
         }
         if (cmd == "linux") { linuxButton(); return }
+        if (cmd == "root") { rootButton(); return }
+        if (rootMode) {
+            if (cmd == "exit") { exitRoot(); return }
+            if (cmd == "clear") { output.text = ""; return }
+            sendShell(cmd); return
+        }
         when {
             cmd == "clear" -> { output.text = ""; printBanner(); return }
             cmd == "help" -> { printHelp(); return }
@@ -475,14 +509,211 @@ sh scripts/hello.sh   sample script চালাও
             }
             return
         }
+        enterLinux()
+    }
+
+
+    private fun enterLinux() {
+        LinuxManager.ensureProfile(this)
         linuxMode = true
         try { shell?.destroy() } catch (_: Exception) {}
         append("🐧 Alpine Linux চালু হচ্ছে…\n")
         updatePrompt(); startShell()
+        if (!prefs.getBoolean("linux_setup_done", false)) {
+            prefs.edit().putBoolean("linux_setup_done", true).apply()
+            append("প্রথম setup: bash, curl, wget, git install হচ্ছে (internet লাগবে)…\n")
+            android.os.Handler(mainLooper).postDelayed({
+                sendShell("apk add --no-cache bash curl wget git ca-certificates && echo 'Setup done ✅ bash লিখলে Bash shell'")
+            }, 1500)
+        }
+    }
+
+    private fun logError(msg: String) {
+        try { File(filesDir, "error.log").appendText("${java.util.Date()} $msg\n") } catch (_: Exception) {}
+    }
+
+    private fun rootButton() {
+        append(RootManager.detect(this).summary())
+        if (rootMode && !linuxMode) { append("তুমি এখন root shell-এ আছো 👑 exit লিখলে বের হবে।\n"); return }
+        append("su permission চাইতেছি… popup আসলে Allow করো।\n")
+        thread {
+            when (val r = RootManager.requestRoot()) {
+                is RootManager.RootResult.Granted -> runOnUiThread {
+                    rootGranted = true; rootMode = true; linuxMode = false
+                    append("👑 Root পাওয়া গেছে (real): ${r.idOutput}\n")
+                    try { shell?.destroy() } catch (_: Exception) {}
+                    updatePrompt(); startShell()
+                    sendShell("id; uname -a")
+                }
+                is RootManager.RootResult.Denied -> runOnUiThread {
+                    logError("root denied: ${r.detail}")
+                    append("❌ Root পাওয়া যায় নাই: ${r.detail}\nMagisk/KernelSU/APatch-এ এই app-কে allow করছো কিনা দেখো। Fake root দেওয়া হয় না।\n")
+                }
+                RootManager.RootResult.NoSu -> runOnUiThread {
+                    append("❌ su binary নাই — এই ফোনে root করা নাই, অথবা root manager লুকানো।\n")
+                }
+            }
+        }
+    }
+
+    private fun exitRoot() {
+        rootMode = false
+        try { shellIn?.apply { write("exit\n"); flush() } } catch (_: Exception) {}
+        try { shell?.destroy() } catch (_: Exception) {}
+        append("Root shell থেকে বের হইলা।\n")
+        updatePrompt(); startShell()
+    }
+
+    private fun rootLinuxButton() {
+        if (!LinuxManager.isInstalled(this)) { append("আগে 🐧 Linux install করো, তারপর Root Linux।\n"); linuxButton(); return }
+        append("👑🐧 Root Linux: su দিয়ে PRoot চালু হবে (real privileged Linux)।\n")
+        thread {
+            when (val r = RootManager.requestRoot()) {
+                is RootManager.RootResult.Granted -> runOnUiThread {
+                    rootGranted = true; rootMode = true
+                    append("👑 Root ঠিক আছে: ${r.idOutput}\n")
+                    enterLinux()
+                }
+                is RootManager.RootResult.Denied -> runOnUiThread { append("❌ Root পাওয়া যায় নাই: ${r.detail}\n") }
+                RootManager.RootResult.NoSu -> runOnUiThread { append("❌ su নাই, Root Linux চলবে না। সাধারণ 🐧 Linux ব্যবহার করো।\n") }
+            }
+        }
+    }
+
+    /** Run a command inside Alpine Linux, entering/installing it first if needed. */
+    private fun linuxCmd(cmd: String) {
+        if (!LinuxManager.isInstalled(this)) {
+            append("আগে Linux install লাগবে।\n"); linuxButton(); return
+        }
+        if (!linuxMode) enterLinux()
+        append(promptText() + cmd + "\n")
+        android.os.Handler(mainLooper).postDelayed({ sendShell(cmd) }, if (prefs.getBoolean("linux_setup_done", false)) 800 else 2500)
+    }
+
+    private fun inputDialog(title: String, hint: String, ok: String, action: (String) -> Unit) {
+        val field = EditText(this).apply {
+            this.hint = hint; setTextColor(white); setHintTextColor(muted); typeface = Typeface.MONOSPACE
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(title).setView(field)
+            .setPositiveButton(ok) { _, _ -> val v = field.text.toString().trim(); if (v.isNotEmpty()) action(v) }
+            .setNegativeButton("বাতিল", null).show()
+    }
+
+    private fun installerDialog() {
+        val items = arrayOf(
+            "🐚 Bash", "🐍 Python + pip", "🟢 Node.js + npm", "🔀 Git",
+            "🛠️ Build tools (gcc/make)", "🌐 curl + wget", "🔐 OpenSSH", "📟 tmux + htop",
+            "📦 apk package (নিজে লেখো)", "🐍 pip install…", "🟢 npm install -g…",
+            "🔀 git clone…", "📜 Custom script (URL)…", "ℹ️ apt / dpkg সম্পর্কে"
+        )
+        android.app.AlertDialog.Builder(this).setTitle("📦 Universal Tool Installer")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> linuxCmd("apk add --no-cache bash && bash --version | head -1")
+                    1 -> linuxCmd("apk add --no-cache python3 py3-pip && python3 --version && pip3 --version")
+                    2 -> linuxCmd("apk add --no-cache nodejs npm && node --version && npm --version")
+                    3 -> linuxCmd("apk add --no-cache git && git --version")
+                    4 -> linuxCmd("apk add --no-cache build-base && gcc --version | head -1")
+                    5 -> linuxCmd("apk add --no-cache curl wget && curl --version | head -1")
+                    6 -> linuxCmd("apk add --no-cache openssh-client && ssh -V")
+                    7 -> linuxCmd("apk add --no-cache tmux htop && tmux -V")
+                    8 -> inputDialog("apk package", "যেমন: ffmpeg neofetch", "Install") { v ->
+                        if (v.matches(Regex("[A-Za-z0-9@._+\- ]+"))) linuxCmd("apk add --no-cache $v")
+                        else append("❌ Package নামে অদ্ভুত অক্ষর আছে।\n")
+                    }
+                    9 -> inputDialog("pip install", "যেমন: requests", "Install") { v ->
+                        linuxCmd("apk add --no-cache python3 py3-pip >/dev/null 2>&1; pip3 install --break-system-packages $v")
+                    }
+                    10 -> inputDialog("npm install -g", "যেমন: yarn", "Install") { v ->
+                        linuxCmd("apk add --no-cache nodejs npm >/dev/null 2>&1; npm install -g $v")
+                    }
+                    11 -> inputDialog("git clone", "https://github.com/user/repo.git", "Clone") { v ->
+                        linuxCmd("apk add --no-cache git >/dev/null 2>&1; cd /root && git clone $v")
+                    }
+                    12 -> inputDialog("Custom script URL", "https://example.com/install.sh", "পরের ধাপ") { v ->
+                        android.app.AlertDialog.Builder(this).setTitle("⚠️ সাবধান")
+                            .setMessage("Custom script তোমার Linux environment-এ পুরা permission নিয়ে চলবে। বিশ্বাস না হইলে চালাইও না।\n\n$v")
+                            .setPositiveButton("বুঝছি, চালাও") { _, _ ->
+                                linuxCmd("apk add --no-cache curl >/dev/null 2>&1; curl -fsSL '$v' -o /tmp/xeno-install.sh && sh /tmp/xeno-install.sh")
+                            }
+                            .setNegativeButton("বাতিল", null).show()
+                    }
+                    13 -> append("ℹ️ Alpine Linux-এ আসল package manager apk (apt/dpkg Debian-এর)।\n" +
+                        "সুবিধার জন্য apt shim আছে: apt install X = apk add X, apt update/upgrade/remove/search-ও চলে।\n" +
+                        "Debian .deb সরাসরি Alpine-এ চলে না (musl vs glibc) — source থেকে build করো (Build tools) অথবা apk/pip/npm version নাও।\n")
+                }
+            }.show()
+    }
+
+    private fun downloadDialog() {
+        val items = arrayOf("⬇️ URL থেকে download", "📂 Downloads দেখো")
+        android.app.AlertDialog.Builder(this).setTitle("⬇️ Download Manager")
+            .setItems(items) { _, i ->
+                if (i == 0) inputDialog("Download URL", "https://example.com/file.zip", "Download") { v ->
+                    linuxCmd("mkdir -p /root/Downloads && cd /root/Downloads && (wget '$v' || curl -LO '$v') && ls -lh")
+                } else linuxCmd("ls -lh /root/Downloads 2>/dev/null; ls -lh ~/xeno-home/Downloads 2>/dev/null")
+            }.show()
+    }
+
+    private fun backupRestoreDialog() {
+        val items = arrayOf("💾 Backup নাও", "♻️ Restore করো (সবচেয়ে নতুন backup)", "🛠️ Repair (Linux আবার install)")
+        android.app.AlertDialog.Builder(this).setTitle("Linux Environment")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> { append("💾 Backup হচ্ছে…\n"); thread {
+                        try { LinuxManager.backup(this) { m -> runOnUiThread { append(m) } } }
+                        catch (e: Exception) { logError("backup: ${e.message}"); runOnUiThread { append("❌ Backup হয়নি: ${e.message}\n") } }
+                    } }
+                    1 -> android.app.AlertDialog.Builder(this).setTitle("♻️ Restore?")
+                        .setMessage("এখনকার Linux environment মুছে backup ফিরবে। নিশ্চিত?")
+                        .setPositiveButton("Restore") { _, _ ->
+                            if (linuxMode) exitLinux()
+                            thread { try { LinuxManager.restore(this) { m -> runOnUiThread { append(m) } } }
+                                catch (e: Exception) { runOnUiThread { append("❌ Restore হয়নি: ${e.message}\n") } } }
+                        }.setNegativeButton("বাতিল", null).show()
+                    2 -> android.app.AlertDialog.Builder(this).setTitle("🛠️ Repair?")
+                        .setMessage("Linux rootfs মুছে নতুন Alpine install হবে। Install করা tool গুলা যাবে (আগে Backup নাও)।")
+                        .setPositiveButton("Repair") { _, _ ->
+                            if (linuxMode) exitLinux()
+                            prefs.edit().putBoolean("linux_setup_done", false).apply()
+                            thread { try { LinuxManager.install(this) { m -> runOnUiThread { append(m) } } }
+                                catch (e: Exception) { runOnUiThread { append("❌ Repair হয়নি: ${e.message}\n") } } }
+                        }.setNegativeButton("বাতিল", null).show()
+                }
+            }.show()
+    }
+
+    private fun diagnostics() {
+        append(RootManager.detect(this).summary())
+        append("Linux installed: ${LinuxManager.isInstalled(this)} | PRoot: ${LinuxManager.hasProot(this)} | arm64: ${LinuxManager.isArm64()}\n")
+        append("Mode: ${promptText()} | Root granted এই session-এ: $rootGranted\n")
+        val log = File(filesDir, "error.log")
+        append("── Error log (শেষ 15 লাইন) ──\n")
+        append(if (log.exists()) log.readLines().takeLast(15).joinToString("\n") + "\n" else "(খালি)\n")
+        runCmd("df -h /data | tail -1; free -m 2>/dev/null | head -2; uptime")
+    }
+
+    private fun sessionsDialog() {
+        val items = arrayOf(
+            "📱 Android shell session", "🐧 Linux session", "👑 Root shell session",
+            "👑🐧 Root Linux session", "🔁 Shell restart", "⚙️ Background process দেখো (ps)"
+        )
+        android.app.AlertDialog.Builder(this).setTitle("🧩 Session Manager — এখন: ${promptText()}")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> { linuxMode = false; rootMode = false; try { shell?.destroy() } catch (_: Exception) {}; updatePrompt(); startShell() }
+                    1 -> linuxButton()
+                    2 -> rootButton()
+                    3 -> rootLinuxButton()
+                    4 -> { try { shell?.destroy() } catch (_: Exception) {}; startShell(); append("Shell restart হইলো।\n") }
+                    5 -> runCmd("ps -A 2>/dev/null | head -30; echo 'Background চালাতে: nohup command &  তারপর jobs/ps'")
+                }
+            }.show()
     }
 
     private fun exitLinux() {
-        linuxMode = false
+        linuxMode = false; rootMode = false
         try { shellIn?.apply { write("exit\n"); flush() } } catch (_: Exception) {}
         try { shell?.destroy() } catch (_: Exception) {}
         append("Android shell-এ ফিরলা।\n")

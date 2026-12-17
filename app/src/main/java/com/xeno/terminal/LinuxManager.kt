@@ -54,11 +54,90 @@ object LinuxManager {
         File(dest, "etc/apk/repositories").writeText(
             "https://dl-cdn.alpinelinux.org/alpine/v3.24/main\n" +
             "https://dl-cdn.alpinelinux.org/alpine/v3.24/community\n")
-        File(dest, "root/.profile").writeText(
-            "export PS1='\\u@xeno-linux:\\w\\$ '\nexport HOME=/root\nexport TERM=xterm\n" +
-            "echo '🐧 Alpine Linux — XENO Technology'\n" +
-            "echo 'Python: apk add python3   |   বের হতে: exit'\n")
+        File(dest, "root/.profile").writeText(profileText())
         log("Linux install হয়ে গেছে ✅ '🐧 Linux' আবার চাপো।\n")
+    }
+
+    fun profileText(): String =
+        "export PS1='\\u@xeno-linux:\\w\\$ '\nexport HOME=/root\nexport TERM=xterm\n" +
+        "# XENO apt shim: Alpine-এ আসল package manager apk; apt command apk-তে map হয় (fake apt না)\n" +
+        "apt() { case \"\$1\" in install) shift; apk add \"\$@\";; update) apk update;; upgrade) apk upgrade;; remove) shift; apk del \"\$@\";; search) shift; apk search \"\$@\";; *) echo 'apt shim: install/update/upgrade/remove/search — আসল manager: apk';; esac; }\n" +
+        "alias apt-get=apt\n" +
+        "echo '🐧 Alpine Linux — XENO TERMINAL ULTIMATE ROOT EDITION'\n" +
+        "echo 'Install: apk add python3 | pip | npm | git   বের হতে: exit'\n"
+
+    /** Refresh profile (apt shim etc.) for already-installed rootfs. */
+    fun ensureProfile(ctx: Context) {
+        val f = File(rootfs(ctx), "root/.profile")
+        if (isInstalled(ctx) && (!f.exists() || !f.readText().contains("apt shim")))
+            f.writeText(profileText())
+        File(rootfs(ctx), "root/Downloads").mkdirs()
+    }
+
+    /** Backup whole Linux env to home/linux-backup-<ts>.tar.gz. Blocking. */
+    fun backup(ctx: Context, log: (String) -> Unit): File {
+        check(isInstalled(ctx)) { "Linux install নাই" }
+        val home = File(ctx.filesDir, "home").apply { mkdirs() }
+        val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val out = File(home, "linux-backup-$ts.tar.gz")
+        val root = rootfs(ctx)
+        java.util.zip.GZIPOutputStream(out.outputStream().buffered()).use { gz ->
+            root.walkTopDown().forEach { f ->
+                val rel = f.relativeTo(root).path
+                if (rel.isEmpty()) return@forEach
+                when {
+                    java.nio.file.Files.isSymbolicLink(f.toPath()) ->
+                        writeTarHeader(gz, rel, 0, '2', java.nio.file.Files.readSymbolicLink(f.toPath()).toString())
+                    f.isDirectory -> writeTarHeader(gz, "$rel/", 0, '5', "")
+                    f.isFile -> {
+                        writeTarHeader(gz, rel, f.length(), '0', "")
+                        f.inputStream().use { it.copyTo(gz) }
+                        val pad = (512 - (f.length() % 512)) % 512
+                        if (pad > 0) gz.write(ByteArray(pad.toInt()))
+                    }
+                }
+            }
+            gz.write(ByteArray(1024))
+        }
+        log("Backup হয়ে গেছে ✅ ${out.absolutePath} (${out.length() / 1024 / 1024} MB)\n")
+        return out
+    }
+
+    private fun writeTarHeader(out: java.io.OutputStream, name: String, size: Long, type: Char, link: String) {
+        val h = ByteArray(512)
+        fun put(off: Int, len: Int, v: String) {
+            val b = v.toByteArray(Charsets.UTF_8)
+            System.arraycopy(b, 0, h, off, minOf(b.size, len))
+        }
+        // ustar prefix split for long names
+        if (name.length > 100) {
+            val idx = name.lastIndexOf('/', name.length - 100)
+            if (idx > 0) { put(345, 155, name.substring(0, idx)); put(0, 100, name.substring(idx + 1)) }
+            else put(0, 100, name.takeLast(100))
+        } else put(0, 100, name)
+        put(100, 8, "0000755\u0000"); put(108, 8, "0000000\u0000"); put(116, 8, "0000000\u0000")
+        put(124, 12, "%011o\u0000".format(size)); put(136, 12, "%011o\u0000".format(System.currentTimeMillis() / 1000))
+        for (i in 148 until 156) h[i] = ' '.code.toByte()
+        h[156] = type.code.toByte()
+        if (link.isNotEmpty()) put(157, 100, link.take(100))
+        put(257, 6, "ustar\u0000"); put(263, 2, "00")
+        var sum = 0; for (b in h) sum += b.toInt() and 0xff
+        put(148, 8, "%06o\u0000 ".format(sum))
+        out.write(h)
+    }
+
+    /** Restore newest backup in home/, replacing current rootfs. Blocking. */
+    fun restore(ctx: Context, log: (String) -> Unit) {
+        val home = File(ctx.filesDir, "home")
+        val bk = home.listFiles { f -> f.name.startsWith("linux-backup-") && f.name.endsWith(".tar.gz") }
+            ?.maxByOrNull { it.lastModified() } ?: error("Backup পাওয়া যায় নাই (আগে Backup করো)")
+        log("Restore হচ্ছে: ${bk.name}…\n")
+        val dest = rootfs(ctx)
+        if (dest.exists()) dest.deleteRecursively()
+        dest.mkdirs()
+        extractTarGz(bk, dest)
+        ensureProfile(ctx)
+        log("Restore হয়ে গেছে ✅ 🐧 Linux চাপো।\n")
     }
 
     /** Command + env to start Alpine shell under PRoot. */
@@ -109,7 +188,7 @@ object LinuxManager {
     }
 
     /** Minimal ustar extractor: files, dirs, symlinks, hardlinks, modes. Path-traversal safe. */
-    private fun extractTarGz(tarGz: File, dest: File) {
+    fun extractTarGz(tarGz: File, dest: File) {
         val destCanon = dest.canonicalFile
         GZIPInputStream(tarGz.inputStream().buffered()).use { gz ->
             val header = ByteArray(512)

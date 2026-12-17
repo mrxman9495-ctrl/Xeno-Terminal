@@ -6,7 +6,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="XENO Terminal"
+        android:label="XENO Terminal Root"
         android:extractNativeLibs="true"
         android:theme="@style/Theme.XenoTerminal">
         <activity

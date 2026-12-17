@@ -33,3 +33,25 @@ TAB ফাইল/command complete করে, ↑↓ history, PGUP/PGDN scroll।
   nativeLibraryDir — the only execve-allowed location under Android W^X
   (targetSdk 34 kept; no targetSdk 28 downgrade). PROOT_LOADER env points there.
 - arm64 only. Not yet device-tested.
+
+## v3.0 ULTIMATE ROOT EDITION — branch root-edition
+- 👑 Root: real detection (su paths, Magisk/KernelSU/APatch indicators,
+  manager packages), kernel version/features (/proc/version, filesystems,
+  namespaces, cgroups, seccomp, SELinux). `su -c id` authorization — root
+  only reported when uid=0 actually returns. Never fake root.
+- 👑 Root shell session (interactive su) and 👑🐧 Root Linux (su runs PRoot,
+  privileged Alpine). exit returns to Android shell.
+- 📦 Universal Installer: one-tap Bash/Python+pip/Node+npm/Git/build-base/
+  curl/wget/OpenSSH/tmux, custom apk package, pip install, npm install -g,
+  git clone, custom script URL with permission warning dialog. Dependencies
+  auto-resolved by apk/pip/npm. apt shim maps apt install/update/upgrade/
+  remove/search to apk (Alpine's real manager; Debian .deb does not run on
+  musl — build from source or use apk/pip/npm versions).
+- First Linux launch auto-installs bash/curl/wget/git.
+- ⬇️ Download manager (wget/curl to /root/Downloads), 🔄 apk update/upgrade,
+  💾 Backup/Restore of whole rootfs (tar.gz in home/), 🛠️ Repair (reinstall),
+  🩺 Diagnostics (root/kernel/Linux status + error log), 🧩 Session manager
+  (Android/Linux/Root/Root-Linux sessions, restart, background ps).
+- No hacking/cheat tools preinstalled; general Linux tools only.
+- versionName 3.0, versionCode 4, package com.xeno.terminal, arm64.
+  Device root test required on user's rooted phone (KernelSU) — not verified here.
