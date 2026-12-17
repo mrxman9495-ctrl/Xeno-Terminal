@@ -58,3 +58,11 @@ TAB ফাইল/command complete করে, ↑↓ history, PGUP/PGDN scroll।
 
 ## v4.0 PREMIUM LINUX HACKER EDITION
 Pure black + neon green + graphite theme, electric cyan accent, glass panels, new X/cursor/circuit emblem, dashboard (root/kernel/Linux/arch/sessions/packages/tools), session tabs, blinking cursor, colored terminal output. UI/branding only — all v3.0 root/Linux/installer features preserved.
+
+## v5.0 Realistic Professional Terminal
+Fullscreen pure-black monospace terminal. No dashboard, cards, banner or emoji.
+Prompt `username@android:~$`, direct typing, Enter executes in the real shell.
+Sessions: Android sh / Alpine Linux (PRoot) / root su / root Linux, via typed
+commands (`linux`, `root`, `rootlinux`) or the minimal [menu]. Font size A-/A+,
+themes green/white/cyan/amber. Tools are installed inside Alpine with apk;
+nothing beyond bash/curl/wget/git first-setup is claimed preinstalled.
