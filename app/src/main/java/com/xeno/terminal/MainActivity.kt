@@ -3,6 +3,7 @@ package com.xeno.terminal
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -71,6 +72,8 @@ class MainActivity : Activity() {
     private var linuxInstalling = false
     private var rootMode = false
     private var rootGranted = false
+    private var pendingCommand: String? = null
+    private var terminalShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +84,23 @@ class MainActivity : Activity() {
         home = File(filesDir, "home").apply { mkdirs() }
         cwd = home
         setupHome()
+        pendingCommand = intent?.getStringExtra("command") ?: intent?.getStringExtra("xeno_command")
         if (prefs.contains("user")) showLogin() else showCreate()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val cmd = intent.getStringExtra("command") ?: intent.getStringExtra("xeno_command")
+        if (!cmd.isNullOrBlank()) {
+            if (terminalShown) runExternalCommand(cmd) else pendingCommand = cmd
+        }
+    }
+
+    private fun runExternalCommand(cmd: String) {
+        // Multi-line script from XENO Guide Book: run as one shell script
+        append(promptText() + "[guide config]\n")
+        sendShell(cmd)
     }
 
     private fun setupHome() {
@@ -301,9 +320,14 @@ class MainActivity : Activity() {
         setContentView(root)
         updatePrompt()
         startShell()
-        append("XENO Terminal 5.0 -- Android ${Build.VERSION.RELEASE} (${Build.MODEL})\n")
+        terminalShown = true
+        append("XENO Terminal 5.1 -- Android ${Build.VERSION.RELEASE} (${Build.MODEL})\n")
         append("Type 'help' for commands. 'linux' = Alpine Linux, 'root' = root shell (rooted devices only).\n\n")
         focusInput()
+        pendingCommand?.let { cmd ->
+            pendingCommand = null
+            if (cmd.isNotBlank()) android.os.Handler(mainLooper).postDelayed({ runExternalCommand(cmd) }, 700)
+        }
     }
 
     private fun focusInput() {
