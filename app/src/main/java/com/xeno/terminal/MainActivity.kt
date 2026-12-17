@@ -10,6 +10,9 @@ import android.os.Build
 import android.text.InputType
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -20,13 +23,15 @@ import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private val navy = Color.parseColor("#070B18")
-    private val card = Color.parseColor("#111A33")
-    private val gold = Color.parseColor("#F5C542")
-    private val cyan = Color.parseColor("#00D4FF")
-    private val white = Color.WHITE
-    private val muted = Color.parseColor("#9FB3D9")
-    private val green = Color.parseColor("#3DFF88")
+    // PREMIUM LINUX HACKER EDITION theme: pure black + neon green + graphite, electric cyan accent
+    private val navy = Color.parseColor("#000000")
+    private val card = Color.parseColor("#101613")
+    private val gold = Color.parseColor("#00FF41") // neon green (primary)
+    private val cyan = Color.parseColor("#00E5FF") // electric cyan (accent)
+    private val white = Color.parseColor("#E8FFF0")
+    private val muted = Color.parseColor("#7A8B7F")
+    private val green = Color.parseColor("#00FF41")
+    private val graphite = Color.parseColor("#1A1F1C")
 
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var home: File
@@ -73,7 +78,12 @@ class MainActivity : Activity() {
     }
 
     private fun bg(color: Int, radius: Float = 36f): GradientDrawable =
-        GradientDrawable().apply { setColor(color); cornerRadius = radius; setStroke(2, Color.parseColor("#24365E")) }
+        GradientDrawable().apply { setColor(color); cornerRadius = radius; setStroke(2, Color.parseColor("#00FF4133")) }
+
+    private fun glass(radius: Float = 36f): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#1C2420"), Color.parseColor("#0A0F0C"))).apply {
+            cornerRadius = radius; setStroke(2, Color.parseColor("#00FF4155")) }
 
     private fun gradientBtn(text: String): Button = Button(this).apply {
         this.text = text; setTextColor(Color.BLACK); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
@@ -94,12 +104,12 @@ class MainActivity : Activity() {
             text = "XENO TERMINAL"; setTextColor(gold); textSize = 28f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "ULTIMATE ROOT EDITION\n" + if (create) "নতুন account বানাও" else "আবার স্বাগতম, login করো"
+            text = "PREMIUM LINUX HACKER EDITION\n" + if (create) "নতুন account বানাও" else "আবার স্বাগতম, login করো"
             setTextColor(muted); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(20))
         })
         fun field(hint: String, pass: Boolean): EditText = EditText(this).apply {
             this.hint = hint; setHintTextColor(muted); setTextColor(white); textSize = 16f
-            background = bg(card); setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = glass(); setPadding(dp(18), dp(14), dp(18), dp(14))
             if (pass) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
         }
@@ -122,9 +132,11 @@ class MainActivity : Activity() {
             }
         })
         root.addView(TextView(this).apply {
-            text = "XENO Technology • সবার থেকে আলাদা"; setTextColor(muted); textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+            text = "XENO TERMINAL • root@xeno:~# • সবার থেকে আলাদা"; setTextColor(muted); textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
+        root.alpha = 0f; root.translationY = dp(24).toFloat()
         setContentView(ScrollView(this).apply { setBackgroundColor(navy); addView(root) })
+        root.animate().alpha(1f).translationY(0f).setDuration(550).start()
     }
     private fun showCreate() = authScreen(true)
     private fun showLogin() = authScreen(false)
@@ -144,16 +156,55 @@ class MainActivity : Activity() {
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
             addView(TextView(this@MainActivity).apply { text = "XENO TERMINAL"; setTextColor(gold); textSize = 18f; typeface = Typeface.DEFAULT_BOLD })
-            addView(TextView(this@MainActivity).apply { text = "$username@xeno • ULTIMATE ROOT EDITION"; setTextColor(cyan); textSize = 12f })
+            addView(TextView(this@MainActivity).apply { text = "$username@xeno • PREMIUM LINUX HACKER EDITION"; setTextColor(cyan); textSize = 12f })
         })
         root.addView(header)
+
+        // Dashboard cards: root / kernel / linux / arch / sessions / packages / tools
+        val dash = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(2), dp(10), dp(6)) }
+        fun dashCard(title: String, value: String, action: () -> Unit) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = glass(28f)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(dp(150), -2).apply { rightMargin = dp(8) }
+                addView(TextView(this@MainActivity).apply { text = title; setTextColor(cyan); textSize = 11f; typeface = Typeface.MONOSPACE })
+                addView(TextView(this@MainActivity).apply { text = value; setTextColor(gold); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(3), 0, 0) })
+                setOnClickListener { action() }
+            }
+            dash.addView(c)
+        }
+        val suFound = RootManager.suPath() != null
+        dashCard("👑 ROOT STATUS", if (rootGranted) "GRANTED" else if (suFound) "su FOUND" else "NO SU") { rootButton() }
+        dashCard("🐧 KERNEL", System.getProperty("os.version") ?: "unknown") { diagnostics() }
+        dashCard("💻 LINUX ENV", if (LinuxManager.isInstalled(this)) "Alpine READY" else "NOT INSTALLED") { linuxButton() }
+        dashCard("🧬 ARCHITECTURE", Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown") { diagnostics() }
+        dashCard("🧩 SESSIONS", "Android/Linux/Root") { sessionsDialog() }
+        dashCard("📦 PACKAGES", "apk • pip • npm") { linuxCmd("apk info 2>/dev/null | head -40; echo ---; apk info 2>/dev/null | wc -l") }
+        dashCard("🛠️ ADVANCED TOOLS", "Installer") { installerDialog() }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(dash) })
+
+        // Session tabs
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), 0, dp(10), dp(6)) }
+        fun tab(label: String, action: () -> Unit) {
+            tabs.addView(Button(this).apply {
+                text = label; setTextColor(gold); textSize = 12f; isAllCaps = false; typeface = Typeface.MONOSPACE
+                background = glass(22f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+                setOnClickListener { action() }
+            })
+        }
+        tab("▸ Android") { linuxMode = false; rootMode = false; try { shell?.destroy() } catch (_: Exception) {}; updatePrompt(); startShell() }
+        tab("🐧 Linux") { linuxButton() }
+        tab("👑 Root") { rootButton() }
+        tab("👑🐧 Root Linux") { rootLinuxButton() }
+        root.addView(tabs)
 
         // Tool cards horizontal scroll
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(8)) }
         fun tool(label: String, action: () -> Unit) {
             tools.addView(Button(this).apply {
-                text = label; setTextColor(white); textSize = 13f; isAllCaps = false
-                background = bg(card, 30f)
+                text = label; setTextColor(green); textSize = 13f; isAllCaps = false; typeface = Typeface.MONOSPACE
+                background = glass(30f)
                 layoutParams = LinearLayout.LayoutParams(-2, dp(44)).apply { rightMargin = dp(8) }
                 setOnClickListener { action() }
             })
@@ -183,7 +234,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10)); setTextIsSelectable(true)
         }
         scroll = ScrollView(this).apply {
-            background = bg(Color.parseColor("#0A1020"), 24f)
+            background = glass(24f)
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(10), 0, dp(10), dp(8)) }
             addView(output)
         }
@@ -192,9 +243,9 @@ class MainActivity : Activity() {
 
         // Extra keys (Termux-style two rows) above input/keyboard
         fun keyBtn(label: String, action: () -> Unit): Button = Button(this).apply {
-            text = label; setTextColor(white); textSize = 13f; isAllCaps = false
+            text = label; setTextColor(green); textSize = 13f; isAllCaps = false
             typeface = Typeface.MONOSPACE
-            background = bg(card, 18f)
+            background = glass(18f)
             layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             setOnClickListener { action() }
         }
@@ -252,14 +303,14 @@ class MainActivity : Activity() {
         prompt = TextView(this).apply { setTextColor(gold); textSize = 14f; typeface = Typeface.MONOSPACE; typeface = Typeface.DEFAULT_BOLD }
         updatePrompt()
         input = EditText(this).apply {
-            hint = "command লেখো…"; setHintTextColor(muted); setTextColor(white); textSize = 15f
-            typeface = Typeface.MONOSPACE; background = bg(card, 30f); setPadding(dp(14), dp(10), dp(14), dp(10))
+            hint = "command লেখো…"; setHintTextColor(muted); setTextColor(green); textSize = 15f
+            typeface = Typeface.MONOSPACE; background = glass(30f); setPadding(dp(14), dp(10), dp(14), dp(10))
             imeOptions = EditorInfo.IME_ACTION_SEND; isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8); rightMargin = dp(8) }
             setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { submit(); true } else false }
         }
         fun smallBtn(t: String, a: () -> Unit) = Button(this).apply {
-            text = t; setTextColor(cyan); background = bg(card, 30f); isAllCaps = false
+            text = t; setTextColor(cyan); background = glass(30f); isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); setOnClickListener { a() }
         }
         input.addTextChangedListener(object : TextWatcher {
@@ -280,7 +331,15 @@ class MainActivity : Activity() {
         inputRow.addView(smallBtn("▲") { if (history.isNotEmpty()) { histIdx = if (histIdx < 0) history.size - 1 else maxOf(0, histIdx - 1); input.setText(history[histIdx]); input.setSelection(input.text.length) } })
         inputRow.addView(smallBtn("▶") { submit() })
         root.addView(inputRow)
+        // blinking terminal cursor
+        val cursor = TextView(this).apply { text = "▌"; setTextColor(gold); textSize = 16f; typeface = Typeface.MONOSPACE }
+        inputRow.addView(cursor, 1)
+        android.os.Handler(mainLooper).post(object : Runnable {
+            override fun run() { cursor.alpha = if (cursor.alpha > 0.5f) 0.1f else 1f; android.os.Handler(mainLooper).postDelayed(this, 530) }
+        })
+        root.alpha = 0f
         setContentView(root)
+        root.animate().alpha(1f).setDuration(450).start()
         startShell()
         printBanner()
     }
@@ -359,7 +418,7 @@ class MainActivity : Activity() {
  ██╔██╗ ██╔══╝  ██║╚██╗██║██║   ██║
 ██╔╝ ██╗███████╗██║ ╚████║╚██████╔╝
 ╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝ ╚═════╝ 
-   ULTIMATE ROOT EDITION • XENO Technology
+   PREMIUM LINUX HACKER EDITION • XENO Technology
 স্বাগতম $username! help লিখো, অথবা উপরের Tools চাপো।
 Android ${Build.VERSION.RELEASE} • ${Build.MODEL}
 """.trimIndent() + "\n")
@@ -439,7 +498,14 @@ sh scripts/hello.sh   sample script চালাও
     }
 
     private fun append(s: String) {
-        output.append(s)
+        val color = when {
+            s.contains("❌") || s.contains("Error:") || s.contains("হয়নি") || s.contains("পাওয়া যায় নাই") -> Color.parseColor("#FF3B30")
+            s.contains("──") || s.contains("🐧") || s.contains("👑") || s.contains("ℹ️") || s.contains("🩺") -> cyan
+            else -> green
+        }
+        val span = SpannableString(s)
+        span.setSpan(ForegroundColorSpan(color), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        output.append(span)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 

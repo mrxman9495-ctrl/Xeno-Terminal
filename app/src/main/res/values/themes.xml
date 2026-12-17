@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.XenoTerminal" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#070B18</item>
-        <item name="android:statusBarColor">#070B18</item>
-        <item name="android:navigationBarColor">#070B18</item>
-        <item name="android:colorAccent">#00D4FF</item>
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:colorAccent">#00FF41</item>
     </style>
 </resources>

@@ -55,3 +55,6 @@ TAB ফাইল/command complete করে, ↑↓ history, PGUP/PGDN scroll।
 - No hacking/cheat tools preinstalled; general Linux tools only.
 - versionName 3.0, versionCode 4, package com.xeno.terminal, arm64.
   Device root test required on user's rooted phone (KernelSU) — not verified here.
+
+## v4.0 PREMIUM LINUX HACKER EDITION
+Pure black + neon green + graphite theme, electric cyan accent, glass panels, new X/cursor/circuit emblem, dashboard (root/kernel/Linux/arch/sessions/packages/tools), session tabs, blinking cursor, colored terminal output. UI/branding only — all v3.0 root/Linux/installer features preserved.
